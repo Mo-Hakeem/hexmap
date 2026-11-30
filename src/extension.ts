@@ -1,7 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { parseImage } from './parsers';
+import { parseImage, ParsedImage } from './parsers';
 import { buildWebviewPayload, getWebviewContent } from './webview';
+import { getDiffWebviewContent } from './diffWebview';
 
 class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
   public static readonly viewType = 'hexviewer.hexView';
@@ -25,10 +26,12 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
     webviewPanel.title = `${baseName} (hex)`;
 
     let initialized = false;
+    let currentImage: ParsedImage | undefined;
     const load = async () => {
       try {
         const bytes = await vscode.workspace.fs.readFile(document.uri);
         const image = parseImage(Buffer.from(bytes), fsPath);
+        currentImage = image;
         if (!initialized) {
           initialized = true;
           webviewPanel.webview.html = getWebviewContent(image, baseName);
@@ -70,14 +73,19 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
         });
         if (picked && picked[0]) {
           try {
-            const bRaw = await vscode.workspace.fs.readFile(picked[0]);
-            const bImg = parseImage(Buffer.from(bRaw), picked[0].fsPath);
-            void webviewPanel.webview.postMessage({
-              type: 'baseline',
-              payload: buildWebviewPayload(bImg, path.basename(picked[0].fsPath)),
-            });
+            const leftImg = currentImage ?? parseImage(Buffer.from(await vscode.workspace.fs.readFile(document.uri)), fsPath);
+            const rightRaw = await vscode.workspace.fs.readFile(picked[0]);
+            const rightName = path.basename(picked[0].fsPath);
+            const rightImg = parseImage(Buffer.from(rightRaw), picked[0].fsPath);
+            const diffPanel = vscode.window.createWebviewPanel(
+              'hexviewer.hexDiff',
+              `${baseName} <-> ${rightName}`,
+              vscode.ViewColumn.Active,
+              { enableScripts: true, retainContextWhenHidden: true }
+            );
+            diffPanel.webview.html = getDiffWebviewContent(leftImg, baseName, rightImg, rightName);
           } catch (err) {
-            void vscode.window.showErrorMessage(`Failed to read baseline: ${String(err)}`);
+            void vscode.window.showErrorMessage(`Failed to compare files: ${String(err)}`);
           }
         }
       }

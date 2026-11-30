@@ -246,10 +246,6 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
     background: var(--vscode-editor-findMatchBackground, #515c6a);
     outline: 1px solid var(--vscode-editorWarning-foreground, #d7ba7d);
   }
-  .b-tok.diff, .a-tok.diff {
-    background: rgba(244, 135, 113, 0.25);
-    outline: 1px solid #f48771;
-  }
   .b-pad { opacity: 0.35; }
   #inspector {
     flex: 0 0 auto; padding: 5px 8px; font-size: 11px;
@@ -383,8 +379,6 @@ let findCursor = -1;
 
 let ALL = [];
 let SEG_CHUNKS = []; // contiguous { addr, bytes: Uint8Array } for fast search/inspect
-let BASE_CHUNKS = null;
-let BASE_NAME = '';
 let vis = [];
 let baseStats = '';
 let lastStart = -1, lastEnd = -1, lastTotal = -1;
@@ -713,16 +707,6 @@ function isFindHit(addr, len) {
   return addr + len - 1 >= h.addr && addr <= h.addr + h.len - 1;
 }
 
-function isDiffByte(addr, val) {
-  if (!BASE_CHUNKS) return false;
-  for (const ch of BASE_CHUNKS) {
-    if (addr >= ch.addr && addr < ch.addr + ch.bytes.length) {
-      return ch.bytes[addr - ch.addr] !== val;
-    }
-  }
-  return true;
-}
-
 function renderHexTokens(r, tdH, tdS) {
   const bytes = r.b;
   const skip = r.skip || 0;
@@ -741,7 +725,7 @@ function renderHexTokens(r, tdH, tdS) {
     for (let i = 0; i < bytes.length; i++) {
       const col = skip + i;
       const bAddr = (r.addr + col) >>> 0;
-      const cls = 'b-tok' + (isSelected(bAddr, 1) ? ' sel' : '') + (isFindHit(bAddr, 1) ? ' fhit' : '') + (isDiffByte(bAddr, bytes[i]) ? ' diff' : '');
+      const cls = 'b-tok' + (isSelected(bAddr, 1) ? ' sel' : '') + (isFindHit(bAddr, 1) ? ' fhit' : '');
       hHtml += '<span class="' + cls + '" data-addr="' + bAddr + '" data-len="1">' + hexOf(bytes[i]) + '</span>';
       if (i < bytes.length - 1) hHtml += sepAfter(col, 1);
     }
@@ -1193,12 +1177,6 @@ window.addEventListener('message', (e) => {
     rebuildModel();
     applyFilter();
     scroller.scrollTop = prevScroll;
-    repaint();
-  } else if (msg && msg.type === 'baseline' && msg.payload) {
-    const shift = msg.payload.format === 'binary' ? baseOffset : 0;
-    BASE_NAME = msg.payload.fileName || 'baseline';
-    BASE_CHUNKS = msg.payload.segments.map(s => ({ addr: (s.addr + shift) >>> 0, bytes: b64ToBytes(s.b64) }));
-    showToast('Comparing against ' + BASE_NAME);
     repaint();
   }
 });
