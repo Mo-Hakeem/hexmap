@@ -4,6 +4,25 @@ import { parseImage, ParsedImage } from './parsers';
 import { buildWebviewPayload, getWebviewContent } from './webview';
 import { getDiffWebviewContent } from './diffWebview';
 
+async function openHexDiffPanel(
+  leftUri: vscode.Uri,
+  rightUri: vscode.Uri,
+  leftImagePreloaded?: ParsedImage
+): Promise<void> {
+  const leftName = path.basename(leftUri.fsPath) || leftUri.fsPath;
+  const rightName = path.basename(rightUri.fsPath) || rightUri.fsPath;
+  const leftImg = leftImagePreloaded ?? parseImage(Buffer.from(await vscode.workspace.fs.readFile(leftUri)), leftUri.fsPath);
+  const rightRaw = await vscode.workspace.fs.readFile(rightUri);
+  const rightImg = parseImage(Buffer.from(rightRaw), rightUri.fsPath);
+  const diffPanel = vscode.window.createWebviewPanel(
+    'hexviewer.hexDiff',
+    `${leftName} <-> ${rightName}`,
+    vscode.ViewColumn.Active,
+    { enableScripts: true, retainContextWhenHidden: true }
+  );
+  diffPanel.webview.html = getDiffWebviewContent(leftImg, leftName, rightImg, rightName);
+}
+
 class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
   public static readonly viewType = 'hexviewer.hexView';
 
@@ -74,16 +93,7 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
         if (picked && picked[0]) {
           try {
             const leftImg = currentImage ?? parseImage(Buffer.from(await vscode.workspace.fs.readFile(document.uri)), fsPath);
-            const rightRaw = await vscode.workspace.fs.readFile(picked[0]);
-            const rightName = path.basename(picked[0].fsPath);
-            const rightImg = parseImage(Buffer.from(rightRaw), picked[0].fsPath);
-            const diffPanel = vscode.window.createWebviewPanel(
-              'hexviewer.hexDiff',
-              `${baseName} <-> ${rightName}`,
-              vscode.ViewColumn.Active,
-              { enableScripts: true, retainContextWhenHidden: true }
-            );
-            diffPanel.webview.html = getDiffWebviewContent(leftImg, baseName, rightImg, rightName);
+            await openHexDiffPanel(document.uri, picked[0], leftImg);
           } catch (err) {
             void vscode.window.showErrorMessage(`Failed to compare files: ${String(err)}`);
           }
@@ -119,6 +129,24 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(HexViewProvider.viewType, new HexViewProvider(), {
       webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.commands.registerCommand('hexviewer.compareSelected', async (clickedUri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
+      try {
+        if (selectedUris && selectedUris.length === 2) {
+          await openHexDiffPanel(selectedUris[0], selectedUris[1]);
+          return;
+        }
+        const filters = { 'Firmware Image': ['hex', 'ihex', 'h68', 'mot', 'srec', 's19', 's28', 's37', 'titxt', 'bin'] };
+        if (clickedUri) {
+          const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters, title: 'Select file to compare with' });
+          if (picked && picked[0]) await openHexDiffPanel(clickedUri, picked[0]);
+          return;
+        }
+        const picked = await vscode.window.showOpenDialog({ canSelectMany: true, filters, title: 'Select 2 files to compare in HexMap' });
+        if (picked && picked.length >= 2) await openHexDiffPanel(picked[0], picked[1]);
+      } catch (err) {
+        void vscode.window.showErrorMessage(`Failed to compare files: ${String(err)}`);
+      }
     })
   );
 }
