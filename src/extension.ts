@@ -63,6 +63,23 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
           await vscode.workspace.fs.writeFile(target, Uint8Array.from(msg.bytes));
           void vscode.window.showInformationMessage(`Exported ${msg.bytes.length} bytes to ${target.fsPath}`);
         }
+      } else if (msg.type === 'pickBaseline') {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          filters: { 'Firmware Image': ['hex', 'ihex', 'h68', 'mot', 'srec', 's19', 's28', 's37', 'titxt', 'bin'] },
+        });
+        if (picked && picked[0]) {
+          try {
+            const bRaw = await vscode.workspace.fs.readFile(picked[0]);
+            const bImg = parseImage(Buffer.from(bRaw), picked[0].fsPath);
+            void webviewPanel.webview.postMessage({
+              type: 'baseline',
+              payload: buildWebviewPayload(bImg, path.basename(picked[0].fsPath)),
+            });
+          } catch (err) {
+            void vscode.window.showErrorMessage(`Failed to read baseline: ${String(err)}`);
+          }
+        }
       }
     });
 
