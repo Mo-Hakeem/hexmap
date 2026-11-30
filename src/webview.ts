@@ -154,8 +154,14 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
     color: var(--vscode-button-foreground, #fff);
     border-color: var(--vscode-button-background, #0e639c);
   }
-  #search { width: 190px; }
+  #search { width: 155px; }
   #gotoAddr, #baseAddr { width: 96px; }
+  .find-group {
+    display: inline-flex; gap: 5px; align-items: center;
+    padding: 2px 6px; border-radius: 4px;
+    border: 1px solid var(--vscode-panel-border, #3c3c3c);
+    background: rgba(128, 128, 128, 0.08);
+  }
   #findNav { display: inline-flex; gap: 3px; align-items: center; }
   #findCount { color: var(--vscode-descriptionForeground, #999); font-size: 11px; min-width: 44px; text-align: center; }
   #stats { margin-left: auto; font-size: 11px; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -270,13 +276,19 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
 </head>
 <body>
 <div id="toolbar">
-  <label>Find <input id="search" type="text" placeholder="0xaddr, hex bytes, or ASCII"></label>
-  <span id="findNav">
-    <button id="findPrev" type="button" title="Previous match (Shift+Enter)">&#9650;</button>
-    <button id="findNext" type="button" title="Next match (Enter)">&#9660;</button>
-    <span id="findCount"></span>
-  </span>
-  <label title="Hide non-matching rows"><input type="checkbox" id="filterMode"> filter</label>
+  <div class="find-group">
+    <label>Find <input id="search" type="text" placeholder="Hex bytes (e.g. 00 c5)"></label>
+    <select id="findMode" title="Search mode: Hex bytes or ASCII text">
+      <option value="hex" selected>Hex</option>
+      <option value="ascii">ASCII</option>
+    </select>
+    <span id="findNav">
+      <button id="findPrev" type="button" title="Previous match (Shift+Enter)">&#9650;</button>
+      <button id="findNext" type="button" title="Next match (Enter)">&#9660;</button>
+      <span id="findCount"></span>
+    </span>
+    <label title="Show only rows containing Find matches"><input type="checkbox" id="filterMode"> Filter</label>
+  </div>
   <label>Cols
     <select id="colCount">
       <option value="8">8</option>
@@ -334,6 +346,7 @@ const botSpacer = document.getElementById('botSpacer');
 const statsEl = document.getElementById('stats');
 const warnEl = document.getElementById('warnings');
 const searchEl = document.getElementById('search');
+const findModeEl = document.getElementById('findMode');
 const filterModeEl = document.getElementById('filterMode');
 const findPrevEl = document.getElementById('findPrev');
 const findNextEl = document.getElementById('findNext');
@@ -368,6 +381,7 @@ let groupSize = 1;
 let endian = 'le';
 let showAscii = true;
 let filterMode = false;
+let findMode = 'hex';
 let baseOffset = 0;
 let findQ = '';
 let targetAll = -1;
@@ -405,7 +419,7 @@ function hexOf(b) { return b.toString(16).padStart(2, '0'); }
 function saveState() {
   if (!vscode) return;
   vscode.setState({
-    rowBytes, groupSize, endian, showAscii, filterMode,
+    rowBytes, groupSize, endian, showAscii, filterMode, findMode,
     hideGaps: hideGapsEl.checked,
     hideData: hideDataEl.checked,
     baseOffset,
@@ -426,6 +440,11 @@ function restoreState() {
     tableEl.classList.toggle('noascii', !showAscii);
   }
   if (typeof st.filterMode === 'boolean') { filterMode = st.filterMode; filterModeEl.checked = filterMode; }
+  if (st.findMode === 'hex' || st.findMode === 'ascii') {
+    findMode = st.findMode;
+    findModeEl.value = findMode;
+    searchEl.placeholder = findMode === 'hex' ? 'Hex bytes (e.g. 00 c5)' : 'ASCII text';
+  }
   if (typeof st.hideGaps === 'boolean') hideGapsEl.checked = st.hideGaps;
   if (typeof st.hideData === 'boolean') hideDataEl.checked = st.hideData;
   if (typeof st.baseOffset === 'number' && DATA.format === 'binary') {
@@ -803,7 +822,7 @@ function renderWindow() {
     if (idx >= end) { tr.style.display = 'none'; continue; }
     tr.style.display = '';
     const r = ALL[vis[idx]];
-    const isRowMatch = filterMode && findQ && r.text.includes(findQ);
+    const isRowMatch = filterMode && findQ && r.kind === 'data';
     tr.className = r.kind + (vis[idx] === targetAll ? ' hit' : '') + (isRowMatch ? ' match' : '');
     const tds = tr.children;
     tds[0].textContent = r.a;
@@ -946,39 +965,27 @@ function computeFindHits(q) {
   findCursor = -1;
   if (!q) { findCountEl.textContent = ''; return; }
 
-  // 1) Explicit 0x... address match
-  if (/^0x[0-9a-f]+$/i.test(q)) {
-    const target = parseInt(q, 16) >>> 0;
-    for (const ch of SEG_CHUNKS) {
-      if (target >= ch.addr && target < ch.addr + ch.bytes.length) {
-        findHits.push({ addr: target, len: 1 });
+  if (findMode === 'hex') {
+    const cleanHex = q.replace(/\s+/g, '');
+    if (/^[0-9a-f]{2,}$/i.test(cleanHex) && cleanHex.length % 2 === 0) {
+      const pat = [];
+      for (let i = 0; i < cleanHex.length; i += 2) pat.push(parseInt(cleanHex.substr(i, 2), 16));
+      for (const ch of SEG_CHUNKS) {
+        const b = ch.bytes;
+        for (let i = 0; i <= b.length - pat.length; i++) {
+          let ok = true;
+          for (let k = 0; k < pat.length; k++) {
+            if (b[i + k] !== pat[k]) { ok = false; break; }
+          }
+          if (ok) {
+            findHits.push({ addr: (ch.addr + i) >>> 0, len: pat.length });
+            if (findHits.length >= 2000) break;
+          }
+        }
+        if (findHits.length >= 2000) break;
       }
     }
-  }
-
-  // 2) Hex byte pattern (if >= 2 hex chars and only hex/spaces)
-  const cleanHex = q.replace(/\s+/g, '');
-  if (/^[0-9a-f]{2,}$/i.test(cleanHex) && cleanHex.length % 2 === 0) {
-    const pat = [];
-    for (let i = 0; i < cleanHex.length; i += 2) pat.push(parseInt(cleanHex.substr(i, 2), 16));
-    for (const ch of SEG_CHUNKS) {
-      const b = ch.bytes;
-      for (let i = 0; i <= b.length - pat.length; i++) {
-        let ok = true;
-        for (let k = 0; k < pat.length; k++) {
-          if (b[i + k] !== pat[k]) { ok = false; break; }
-        }
-        if (ok) {
-          findHits.push({ addr: (ch.addr + i) >>> 0, len: pat.length });
-          if (findHits.length >= 2000) break;
-        }
-      }
-      if (findHits.length >= 2000) break;
-    }
-  }
-
-  // 3) ASCII substring (case-insensitive)
-  if (findHits.length === 0 || !/^[0-9a-f\s]+$/i.test(q)) {
+  } else {
     const pat = Array.from(q).map(c => c.toLowerCase().charCodeAt(0));
     for (const ch of SEG_CHUNKS) {
       const b = ch.bytes;
@@ -1006,6 +1013,16 @@ function computeFindHits(q) {
   }
 }
 
+function rowOverlapsHit(rAddr, rLen, hIdxRef) {
+  const rEnd = rAddr + rLen;
+  while (hIdxRef.i < findHits.length) {
+    const h = findHits[hIdxRef.i];
+    if (h.addr + h.len <= rAddr) { hIdxRef.i++; continue; }
+    return h.addr < rEnd;
+  }
+  return false;
+}
+
 function stepFind(dir) {
   if (!findHits.length) return;
   findCursor = (findCursor + dir + findHits.length) % findHits.length;
@@ -1015,19 +1032,24 @@ function stepFind(dir) {
 }
 
 function applyFilter() {
-  findQ = searchEl.value.trim().toLowerCase();
+  findMode = findModeEl.value === 'ascii' ? 'ascii' : 'hex';
+  findQ = findMode === 'hex' ? searchEl.value.trim().toLowerCase() : searchEl.value;
   filterMode = filterModeEl.checked;
   const hideGaps = hideGapsEl.checked;
   const hideData = hideDataEl.checked;
+  computeFindHits(findQ);
+  const hIdxRef = { i: 0 };
   vis = [];
   for (let i = 0; i < ALL.length; i++) {
     const r = ALL[i];
     if (r.kind === 'gap' && hideGaps) continue;
     if (r.kind === 'data' && hideData) continue;
-    if (filterMode && findQ && !r.text.includes(findQ)) continue;
+    if (filterMode && findQ) {
+      if (r.kind !== 'data') continue;
+      if (!rowOverlapsHit(r.addr, rowBytes, hIdxRef)) continue;
+    }
     vis.push(i);
   }
-  computeFindHits(findQ);
   if (!filterMode && findHits.length > 0) {
     jumpToAddress(findHits[0].addr, 0);
   } else {
@@ -1156,6 +1178,11 @@ stringsBtnEl.addEventListener('click', () => {
 });
 
 searchEl.addEventListener('input', applyFilter);
+findModeEl.addEventListener('change', () => {
+  findMode = findModeEl.value === 'ascii' ? 'ascii' : 'hex';
+  searchEl.placeholder = findMode === 'hex' ? 'Hex bytes (e.g. 00 c5)' : 'ASCII text';
+  applyFilter();
+});
 searchEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') stepFind(e.shiftKey ? -1 : 1);
 });
