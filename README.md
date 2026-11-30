@@ -1,5 +1,7 @@
 # HexMap — Hex Viewer
 
+![HexMap Preview](https://raw.githubusercontent.com/Mo-Hakeem/hexmap/main/screenshots/preview.png)
+
 A fast, read-only custom editor for VS Code that renders embedded firmware images — **Intel HEX**, **Motorola S-Records**, **TI-TXT**, and **raw binary** — as an address-accurate hex dump with automatic **gap detection**, **binary diffing**, and an **interactive data inspector**.
 
 Built for embedded & firmware engineers working with `.hex`, `.ihex`, `.h68`, `.mot`, `.srec`, `.s19`, `.s28`, `.s37`, `.titxt`, and `.bin` build artifacts.
