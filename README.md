@@ -1,85 +1,42 @@
 # HexMap — Hex Viewer
 
-A custom editor for VS Code / Devin Desktop / Windsurf that renders embedded
-firmware images — **Intel HEX**, **Motorola S-records**, and **raw binary** —
-as an address-accurate hex dump with automatic **gap detection**.
+A fast, read-only custom editor for VS Code that renders embedded firmware images — **Intel HEX**, **Motorola S-Records**, **TI-TXT**, and **raw binary** — as an address-accurate hex dump with automatic **gap detection**, **binary diffing**, and an **interactive data inspector**.
 
-Built for firmware engineers working with `.hex`, `.srec`, `.s19`, `.mot` and
-`.bin` build artifacts.
+Built for embedded & firmware engineers working with `.hex`, `.ihex`, `.h68`, `.mot`, `.srec`, `.s19`, `.s28`, `.s37`, `.titxt`, and `.bin` build artifacts.
 
-## Features
+---
 
-- **Absolute addressing** — every row shows the real target address
-  (e.g. `0x08000000`), not the file offset. Unaligned segment starts are padded
-  so bytes always align under their `00..0F` / `00..1F` lane headers.
-- **Configurable layout** — switch **Cols** (`8`, `16`, `32` bytes/row),
-  **Group** (`1`, `2`, `4`, `8` bytes), **Endian** (`LE` / `BE`), and toggle
-  the ASCII column, with wider 4-byte and 8-byte lane spacers.
-- **Base address for `.bin` files** — set a custom base offset (e.g.
-  `0x08000000` or `0x00004000`) for raw binary images.
-- **Gap detection & Memory Map** — non-contiguous address ranges are shown as
-  explicit `GAP` rows and visualized in a clickable memory map bar above the
-  view.
-- **Format detection** — Intel HEX record types `00–05` (extended linear and
-  segment addressing, checksum verification, `03`/`05` entry points), Motorola
-  S-records `S0–S9` (`S19/S28/S37` with checksum verification and `S7/S8/S9`
-  entry points), or raw binary fallback.
-- **Interactive Data Inspector** — click any byte (or `Shift+Click` a range) to
-  inspect `u8/i8`, `u16/i16`, `u32/i32`, `u64`, `f32`, binary bits, and
-  selection CRC-32, or **Copy Hex / Copy C / Copy Py / Export `.bin`**.
-- **Find & Filter** — search across row boundaries by `0x` address, hex bytes,
-  or ASCII with Next/Prev (`Enter` / `Shift+Enter`), or switch to **filter** mode
-  to hide non-matching rows.
-- **Strings & File Info** — extract printable ASCII strings (click to jump),
-  and inspect File SHA-256, Payload SHA-256, Payload CRC-32, and clickable
-  segments/gaps.
+## Key Features
 
-## Supported file extensions
+### Address-Accurate Firmware View
+- **Real Target Addresses** — displays actual Flash/RAM addresses (e.g. `0x08000000`), not raw file offsets. Unaligned segment starts are padded so bytes always align under `00..0F` / `00..1F` lane headers.
+- **Custom Base Offset for `.bin`** — set any base address (e.g. `0x08000000` or `0x00004000`) for raw binary images.
+- **Gap Detection & Clickable Memory Map** — non-contiguous address ranges appear as explicit `GAP` rows and are visualized in a clickable memory map bar above the view.
 
-| Extension | Handling |
-|---|---|
-| `.hex` `.ihex` `.h68` | Intel HEX |
-| `.mot` `.srec` `.s19` `.s28` `.s37` | Motorola S-record |
-| `.titxt` | TI-TXT (`@ADDR` hex) |
-| `.bin` (or anything unrecognized) | Raw binary at base 0 |
+### Inspection, Diff & Search
+- **Compare Baseline (`Compare`)** — pick a previous `.hex`, `.bin`, `.srec`, or `.titxt` image to highlight every changed byte in place.
+- **Interactive Data Inspector** — click any byte (or `Shift+Click` a range) to inspect `u8/i8`, `u16/i16`, `u32/i32`, `u64`, `f32`, binary bits, and selection CRC-32.
+- **One-Click Export & Copy** — **Copy Hex**, **Copy C** (`const uint8_t data[...]`), **Copy Py** (`b"..."`), **Export `.bin`**, or click any address to copy it.
+- **Configurable Layout** — switch **Cols** (`8` / `16` / `32`), **Group** (`1` / `2` / `4` / `8` bytes), **Endian** (`LE` / `BE`), and toggle ASCII / gaps / data.
+- **Find, Filter & Strings** — search across row boundaries by `0x` address, hex bytes, or ASCII, extract printable strings, and inspect File SHA-256 / Payload SHA-256 / CRC-32.
 
-## Usage
+---
 
-1. Install: `Extensions: Install from VSIX...` → select `hexmap-x.y.z.vsix`
-   (or open the extension folder in the Extension Development Host).
-2. Open a supported file — it opens in the Hex Viewer automatically.
-3. Use the toolbar to filter / hide gaps, click addresses to copy them.
+## Supported Formats
 
-The view is **read-only** — it never modifies the file on disk. Edits made in
-the text editor re-render the hex view automatically.
+| Extension | Format | Details |
+|---|---|---|
+| `.hex` `.ihex` `.h68` | **Intel HEX** | Record types `00–05`, extended linear/segment addressing, checksum verification, entry point |
+| `.mot` `.srec` `.s19` `.s28` `.s37` | **Motorola S-Record** | `S0–S9`, checksum verification, `S7/S8/S9` entry point |
+| `.titxt` | **TI-TXT** | `@ADDR` sections with `q` terminator (TI MSP430 / MSPM0) |
+| `.bin` | **Raw Binary** | Base 0 with configurable base offset |
 
-## Keyboard / mouse
+---
 
-- Click any address cell → copies `0x........` to clipboard.
-- Type in the filter box → live-filters rows by address, byte values or ASCII.
+## EmbeddedMap Suite
 
-## Building from source
-
-Requires Node.js and npm:
-
-```sh
-npm install
-npm run compile      # tsc -> out/
-```
-
-Package a `.vsix` (Node ≥ 20 for `vsce`, or use the helper script on Node 18):
-
-```powershell
-.\make_vsix.ps1      # produces hexmap-<version>.vsix
-```
-
-## Publishing
-
-- Bump `version` in `package.json` **and** `extension.vsixmanifest`
-  (they must match), then re-run `make_vsix.ps1`.
-- Publisher namespace `mohamedhakeem` is defined in both files — change both
-  together if needed.
-- Open VSX publish: `ovsx publish` (Eclipse account, free).
+Part of the **EmbeddedMap Pack** (`MohamedHakeem.embeddedmap-pack`):
+- **HexMap** (`hexmap-viewer`) · **LinkMap** (`linkmap-ld`) · **MemMap** (`ldmap-syntax`) · **ElfMap** (`elfmap-viewer`) · **LinMap** (`ldf-syntax-analyzer`) · **CanMap** (`canmap-dbc`) · **StackMap** (`stackmap-su`) · **SvdMap** (`svdmap-svd`)
 
 ## License
 
