@@ -2,7 +2,7 @@
   "name": "hexmap-viewer",
   "displayName": "HexMap — Hex Viewer",
   "description": "View Intel HEX, Motorola S-record and binary files with absolute addresses, gap detection and ASCII column.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "MohamedHakeem",
   "license": "MIT",
   "icon": "icon.png",
@@ -48,6 +48,7 @@
           { "filenamePattern": "*.s19" },
           { "filenamePattern": "*.s28" },
           { "filenamePattern": "*.s37" },
+          { "filenamePattern": "*.titxt" },
           { "filenamePattern": "*.bin" }
         ],
         "priority": "default"

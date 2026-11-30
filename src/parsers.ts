@@ -3,7 +3,7 @@ export interface Segment {
   data: Uint8Array;
 }
 
-export type FormatKind = 'intel-hex' | 'srecord' | 'binary';
+export type FormatKind = 'intel-hex' | 'srecord' | 'ti-txt' | 'binary';
 
 import { createHash } from 'crypto';
 
@@ -230,6 +230,47 @@ function computePayloadHashes(segments: Segment[]): { payloadSha256: string; pay
   };
 }
 
+function parseTiTxt(text: string, warnings: string[]): RawRecord[] {
+  const records: RawRecord[] = [];
+  const lines = text.split(/\r?\n/);
+  let curAddr: number | null = null;
+  let curBytes: number[] = [];
+
+  const flush = () => {
+    if (curAddr !== null && curBytes.length > 0) {
+      records.push({ addr: curAddr >>> 0, data: new Uint8Array(curBytes) });
+    }
+    curBytes = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line[0] === '@') {
+      const addr = parseInt(line.slice(1).trim(), 16);
+      if (Number.isNaN(addr)) {
+        warnings.push(`line ${i + 1}: bad TI-TXT address`);
+        continue;
+      }
+      flush();
+      curAddr = addr >>> 0;
+      continue;
+    }
+    if (line === 'q' || line === 'Q') {
+      flush();
+      return records;
+    }
+    if (curAddr === null) return [];
+    const tokens = line.split(/\s+/);
+    for (const tok of tokens) {
+      if (!/^[0-9a-fA-F]{2}$/.test(tok)) return [];
+      curBytes.push(parseInt(tok, 16));
+    }
+  }
+  flush();
+  return records;
+}
+
 export function parseImage(buffer: Buffer, fileName: string): ParsedImage {
   const warnings: string[] = [];
   const meta = {
@@ -268,7 +309,19 @@ export function parseImage(buffer: Buffer, fileName: string): ParsedImage {
         ...computePayloadHashes(segments),
       };
     }
-    warnings.push(...intelWarn.slice(0, 3), ...sWarn.slice(0, 3));
+    const tiWarn: string[] = [];
+    const tiRecs = parseTiTxt(buffer.toString('utf8'), tiWarn);
+    if (tiRecs.length > 0) {
+      const segments = buildSegments(tiRecs);
+      return {
+        format: 'ti-txt',
+        segments,
+        warnings: tiWarn,
+        ...meta,
+        ...computePayloadHashes(segments),
+      };
+    }
+    warnings.push(...intelWarn.slice(0, 3), ...sWarn.slice(0, 3), ...tiWarn.slice(0, 3));
   }
 
   // Fallback: raw binary image at base address 0

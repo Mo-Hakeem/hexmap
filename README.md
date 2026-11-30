@@ -40,6 +40,7 @@ Built for firmware engineers working with `.hex`, `.srec`, `.s19`, `.mot` and
 |---|---|
 | `.hex` `.ihex` `.h68` | Intel HEX |
 | `.mot` `.srec` `.s19` `.s28` `.s37` | Motorola S-record |
+| `.titxt` | TI-TXT (`@ADDR` hex) |
 | `.bin` (or anything unrecognized) | Raw binary at base 0 |
 
 ## Usage
