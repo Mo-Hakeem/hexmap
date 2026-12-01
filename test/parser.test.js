@@ -1,0 +1,3 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const {parseImage}=require('../out/parsers.js');const fx=n=>path.join(__dirname,'fixtures',n);
+test('parseImage intel hex',()=>{const d=parseImage(fs.readFileSync(fx('firmware_app.hex')),'firmware_app.hex');assert.equal(d.format,'intel-hex');assert.ok(d.segments.length>0);assert.ok(d.fileSize>0);});
+test('parseImage raw binary',()=>{const d=parseImage(fs.readFileSync(fx('firmware_raw.bin')),'firmware_raw.bin');assert.equal(d.format,'binary');assert.ok(d.segments.length>=1);});
