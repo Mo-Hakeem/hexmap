@@ -28,8 +28,8 @@ $contentTypes = @'
 '@
 [System.IO.File]::WriteAllText((Join-Path $stage '[Content_Types].xml'), $contentTypes, (New-Object System.Text.UTF8Encoding $false))
 
-$vsix = Join-Path $root 'hexmap-0.4.2.vsix'
-$oldVsix = Join-Path $root 'hexmap-0.4.1.vsix'
+$vsix = Join-Path $root 'hexmap-0.5.0.vsix'
+$oldVsix = Join-Path $root 'hexmap-0.4.2.vsix'
 Remove-Item -Force $vsix,$oldVsix -ErrorAction SilentlyContinue
 
 # Build ZIP with forward-slash entry names (required by OPC / Marketplace)

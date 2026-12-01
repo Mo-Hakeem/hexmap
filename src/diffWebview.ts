@@ -17,7 +17,8 @@ export function getDiffWebviewContent(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${leftName.replace(/</g, '&lt;')} &lt;-&gt; ${rightName.replace(/</g, '&lt;')}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>${leftName.replace(/&/g, '&amp;').replace(/</g, '&lt;')} &lt;-&gt; ${rightName.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>
 <style>
   * { box-sizing: border-box; }
   html, body {
