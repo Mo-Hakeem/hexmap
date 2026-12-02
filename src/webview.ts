@@ -272,6 +272,19 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
     transition: opacity 0.15s ease;
   }
   #toast.show { opacity: 1; }
+  .ctx-menu {
+    position: fixed; display: none; z-index: 1000; min-width: 170px;
+    background: var(--vscode-menu-background, #252526);
+    border: 1px solid var(--vscode-menu-border, #454545);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4); padding: 4px 0;
+  }
+  .ctx-menu.show { display: block; }
+  .ctx-menu button {
+    display: block; width: 100%; text-align: left; padding: 4px 12px;
+    background: transparent; border: none; color: var(--vscode-menu-foreground, #ccc);
+    font: inherit; cursor: pointer;
+  }
+  .ctx-menu button:hover { background: var(--vscode-menu-selectionBackground, #094771); color: var(--vscode-menu-selectionForeground, #fff); }
 </style>
 </head>
 <body>
@@ -335,6 +348,7 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
 </div>
 <div id="inspector"><span class="insp-k">Click any byte to inspect &bull; Shift+Click to select a range</span></div>
 <div id="toast"></div>
+<div id="ctxMenu" class="ctx-menu"></div>
 <script>
 const vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
 let DATA = ${safePayload};
@@ -408,6 +422,55 @@ function copyText(text, label) {
   if (vscode) vscode.postMessage({ type: 'copy', text });
   else if (navigator.clipboard) navigator.clipboard.writeText(text);
   showToast('Copied ' + (label || text));
+}
+
+function getSelectedBytes() {
+  if (selStart === null || selEnd === null) return new Uint8Array(0);
+  const len = selEnd - selStart + 1;
+  return readBytesAt(selStart, Math.min(len, 262144)) || new Uint8Array(0);
+}
+function selHexText() {
+  const b = getSelectedBytes();
+  return Array.from(b).map(x => hexOf(x)).join(' ');
+}
+function selCText() {
+  const b = getSelectedBytes();
+  const body = Array.from(b).map(x => '0x' + hexOf(x)).join(', ');
+  return 'const uint8_t data[' + b.length + '] = { ' + body + ' };';
+}
+function selPyText() {
+  const b = getSelectedBytes();
+  const body = Array.from(b).map(x => '\\\\x' + hexOf(x)).join('');
+  return 'b"' + body + '"';
+}
+function selAddrText() {
+  return fmtAddr(selStart) + (selEnd > selStart ? ' - ' + fmtAddr(selEnd) : '');
+}
+const ctxMenuEl = document.getElementById('ctxMenu');
+function hideCtxMenu() { ctxMenuEl.classList.remove('show'); }
+function buildCtxMenu(x, y) {
+  const b = getSelectedBytes();
+  ctxMenuEl.innerHTML = '';
+  const add = (label, fn) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.onclick = () => { fn(); hideCtxMenu(); };
+    ctxMenuEl.appendChild(btn);
+  };
+  add('Copy Hex', () => copyText(selHexText(), b.length + ' hex bytes'));
+  add('Copy C Array', () => copyText(selCText(), 'C array'));
+  add('Copy Python Bytes', () => copyText(selPyText(), 'Python bytes'));
+  add('Copy Address', () => copyText(selAddrText(), 'address'));
+  add('Export Selection (.bin)', () => {
+    if (vscode) vscode.postMessage({ type: 'exportBin', bytes: Array.from(b), suffix: '_' + fmtAddr(selStart) + '.bin' });
+  });
+  ctxMenuEl.classList.add('show');
+  ctxMenuEl.style.left = x + 'px';
+  ctxMenuEl.style.top = y + 'px';
+  const r = ctxMenuEl.getBoundingClientRect();
+  if (r.right > window.innerWidth) ctxMenuEl.style.left = Math.max(0, x - r.width) + 'px';
+  if (r.bottom > window.innerHeight) ctxMenuEl.style.top = Math.max(0, y - r.height) + 'px';
 }
 
 function fmtAddr(a) {
@@ -1232,6 +1295,27 @@ if (vscode) {
     repaint();
   }
 }
+document.addEventListener('contextmenu', (e) => {
+  const t = e.target && e.target.closest ? e.target.closest('.b-tok, .a-tok, .addr') : null;
+  if (selStart === null || selEnd === null || !t) { hideCtxMenu(); return; }
+  e.preventDefault();
+  buildCtxMenu(e.clientX, e.clientY);
+});
+document.addEventListener('click', () => hideCtxMenu());
+window.addEventListener('blur', hideCtxMenu);
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'c' || e.key === 'C')) {
+    const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (selStart === null || selEnd === null) return;
+    const b = getSelectedBytes();
+    if (!b.length) return;
+    e.preventDefault();
+    copyText(selHexText(), b.length + ' hex bytes');
+    return;
+  }
+  if (e.key === 'Escape') hideCtxMenu();
+});
 </script>
 </body>
 </html>`;

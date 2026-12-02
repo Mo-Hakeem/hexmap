@@ -27,6 +27,13 @@ A technical review of the current HexMap extension (`hex_viewer_ext` v0.4.2) cov
      - If the user enters space-separated 2-digit bytes (e.g., `e5 3e 01 00`), search raw memory byte order directly so both raw-byte and displayed-word workflows work seamlessly.
   2. Ensure `Filter` (`rowOverlapsHit`) and `findHits` highlighting work identically for `Group > 1` + `Endian = LE` matches.
 
+### 1.0c Right-click Copy & `Ctrl+C` do not copy selected hex bytes (In Progress — P0)
+- **Where:** `src/webview.ts` (selection & inspector copy logic, lines 407–411, 909–933, 1094–1112)
+- **Root Cause:** Selecting bytes via click / Shift+click only updates the virtual selection range (`selStart`..`selEnd`) and shows **Copy Hex / Copy C / Copy Py** buttons in the bottom Inspector bar. There is no `copy` event listener, no `Ctrl+C`/`Cmd+C` handler, and no custom right-click `contextmenu` in `webview.ts`. As a result, right-clicking selected hex data and choosing **Copy** falls back to VS Code's host/tab context behavior (copying the file name/path instead of the selected bytes).
+- **Fix:**
+  1. Add `document.addEventListener('copy', ...)` and a `Ctrl+C`/`Cmd+C` `keydown` handler (when focus is not inside `<input>`): if there is no native text selection and `selStart !== null && selEnd !== null`, copy the selected hex bytes via `copyText(...)` and `e.clipboardData`.
+  2. Add a custom right-click `contextmenu` on `#scroller` offering **Copy Hex**, **Copy C Array**, **Copy Python Bytes**, **Copy Address**, and **Export Selection (.bin)** (and suppress the default browser/host menu on hex byte cells when bytes are selected).
+
 ### 1.1 Misleading warning banner on `.bin` files
 - **Where:** `src/parsers.ts` (`parseImage`, line 333)
 - **What happens:** Every raw binary file falls through to the fallback and attaches the warning:
@@ -107,6 +114,7 @@ A technical review of the current HexMap extension (`hex_viewer_ext` v0.4.2) cov
 | :--- | :--- | :--- | :--- |
 | **P0** | Fix `\\s+` escape bug in `webview.ts` Hex Find (`01 99 ff` with spaces) | Small | Fixes broken space-separated hex search |
 | **P0** | Respect `Group` (`2`/`4`/`8`) & `Endian` (`LE`) in Hex Find (`00013ee5`) | Small | Matches what the user sees on screen |
+| **P0** | Add right-click context menu & `Ctrl+C` / `copy` handler for selected hex bytes | Small | Standard Copy UX in hex view |
 | **P0** | Suppress `.bin` fallback warning + fix `parseTiTxt` error handling | Small | Clean UX on every `.bin` |
 | **P0** | Add **Left/Right Base Address** in Compare tab (`.hex` vs `.bin`) | Small | Unlocks `.hex` ↔ `.bin` diff |
 | **P1** | Add `npm test` unit tests for `parsers.ts` | Small | Prevents regressions |
