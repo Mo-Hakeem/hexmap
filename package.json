@@ -44,6 +44,11 @@
         "command": "hexviewer.livePeek",
         "title": "Live Memory Peek (debug readMemory)",
         "category": "HexMap"
+      },
+      {
+        "command": "hexviewer.vectorTable",
+        "title": "Preview Cortex-M Vector Table",
+        "category": "HexMap"
       }
     ],
     "menus": {

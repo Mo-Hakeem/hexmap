@@ -4,6 +4,7 @@ import { parseImage, ParsedImage } from './parsers';
 import { parseSymbolFile, SymbolEntry } from './symbols';
 import { buildWebviewPayload, getWebviewContent } from './webview';
 import { getDiffWebviewContent } from './diffWebview';
+import { decodeVectorTable, vectorTableHtml } from './vectorTable';
 
 async function openHexDiffPanel(
   leftUri: vscode.Uri,
@@ -274,6 +275,20 @@ export function activate(context: vscode.ExtensionContext): void {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.commands.registerCommand('hexviewer.livePeek', livePeek),
+    vscode.commands.registerCommand('hexviewer.vectorTable', async () => {
+      const uri = vscode.window.activeTextEditor?.document.uri
+        ?? (await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          filters: { 'Firmware Image': ['hex', 'ihex', 'h68', 'mot', 'srec', 's19', 's28', 's37', 'titxt', 'bin'] },
+        }))?.[0];
+      if (!uri) return;
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      const image = parseImage(Buffer.from(bytes), uri.fsPath);
+      const vt = decodeVectorTable(image);
+      const panel = vscode.window.createWebviewPanel(
+        'hexmap.vectorTable', 'Vector Table', vscode.ViewColumn.One, {});
+      panel.webview.html = vectorTableHtml(vt, path.basename(uri.fsPath));
+    }),
     vscode.commands.registerCommand('hexviewer.compareSelected', async (clickedUri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
       try {
         if (selectedUris && selectedUris.length === 2) {
