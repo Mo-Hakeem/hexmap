@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { parseImage, ParsedImage } from './parsers';
+import { parseSymbolFile, SymbolEntry } from './symbols';
 import { buildWebviewPayload, getWebviewContent } from './webview';
 import { getDiffWebviewContent } from './diffWebview';
 
@@ -120,6 +121,25 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
         if (target) {
           await vscode.workspace.fs.writeFile(target, Uint8Array.from(msg.bytes));
           void vscode.window.showInformationMessage(`Exported ${msg.bytes.length} bytes to ${target.fsPath}`);
+        }
+      } else if (msg.type === 'pickSymbols') {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          filters: { 'Symbol file': ['map', 'elf', 'axf', 'out', 'o', 'su'], 'All files': ['*'] },
+        });
+        if (picked && picked[0]) {
+          try {
+            const raw = await vscode.workspace.fs.readFile(picked[0]);
+            const symbols: SymbolEntry[] = parseSymbolFile(Buffer.from(raw), picked[0].fsPath);
+            void webviewPanel.webview.postMessage({
+              type: 'symbols',
+              file: path.basename(picked[0].fsPath),
+              symbols,
+            });
+            if (!symbols.length) void vscode.window.showWarningMessage('No symbols found in ' + picked[0].fsPath);
+          } catch (err) {
+            void vscode.window.showErrorMessage(`Failed to read symbol file: ${String(err)}`);
+          }
         }
       } else if (msg.type === 'pickBaseline') {
         const picked = await vscode.window.showOpenDialog({

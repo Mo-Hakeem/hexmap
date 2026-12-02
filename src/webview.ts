@@ -232,6 +232,7 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
   tr.hit td { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.28)) !important; }
   tr.hit .addr { color: var(--vscode-editorWarning-foreground, #d7ba7d); }
   tr.match td { background: rgba(46, 160, 67, 0.14); }
+  tr.symrow .addr { color: #dcdcaa; }
   .addr { color: var(--vscode-textLink-foreground, #569cd6); cursor: pointer; }
   .hex { color: var(--vscode-debugTokenExpression-string, #ce9178); }
   .ascii { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
@@ -332,6 +333,8 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
   <button id="fwdBtn" type="button" title="Forward (Alt+Right)">&#9654;</button>
   <button id="bmBtn" type="button" title="Bookmark current address">Bookmark</button>
   <select id="bmSel" title="Jump to bookmark"><option value="">Bookmarks</option></select>
+  <button id="symBtn" type="button" title="Load .map/.elf symbol file">Symbols</button>
+  <select id="symSel" title="Jump to symbol"><option value="">Symbols</option></select>
   <button id="stringsBtn" type="button">Strings</button>
   <button id="infoBtn" type="button">Info</button>
   <button id="diffBtn" type="button" title="Compare against a baseline image">Compare</button>
@@ -383,6 +386,8 @@ const backBtnEl = document.getElementById('backBtn');
 const fwdBtnEl = document.getElementById('fwdBtn');
 const bmBtnEl = document.getElementById('bmBtn');
 const bmSelEl = document.getElementById('bmSel');
+const symBtnEl = document.getElementById('symBtn');
+const symSelEl = document.getElementById('symSel');
 const infoBtnEl = document.getElementById('infoBtn');
 const stringsBtnEl = document.getElementById('stringsBtn');
 const infoPanelEl = document.getElementById('infoPanel');
@@ -407,6 +412,8 @@ let findMode = 'hex';
 let baseOffset = 0;
 let findQ = '';
 let targetAll = -1;
+let SYMS = [];
+let SYM_BY_ADDR = new Map();
 let selAnchor = null; // absolute address
 let selStart = null;  // inclusive
 let selEnd = null;    // inclusive
@@ -928,7 +935,9 @@ function renderWindow() {
       tds[0].dataset.addr = r.a;
       tds[0].style.cursor = 'pointer';
       renderHexTokens(r, tds[1], tds[2]);
-      tr.title = '';
+      const names = symsInRange(r.a, r.a + 16);
+      tr.title = names.length ? 'Symbols: ' + names.join(', ') : '';
+      tr.classList.toggle('symrow', names.length > 0);
     } else {
       tds[0].dataset.addr = '';
       tds[0].style.cursor = 'default';
@@ -1333,6 +1342,29 @@ bmSelEl.addEventListener('change', () => {
   if (!isNaN(i) && bookmarks[i]) navTo(bookmarks[i].addr, 0);
   bmSelEl.value = '';
 });
+symBtnEl.addEventListener('click', () => {
+  if (vscode) vscode.postMessage({ type: 'pickSymbols' });
+});
+symSelEl.addEventListener('change', () => {
+  const i = parseInt(symSelEl.value, 10);
+  if (!isNaN(i) && SYMS[i]) navTo(SYMS[i].addr, SYMS[i].size || 0);
+  symSelEl.value = '';
+});
+function renderSymSel() {
+  const escO = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  symSelEl.innerHTML = '<option value="">Symbols (' + SYMS.length + ')</option>' +
+    SYMS.slice(0, 2000).map((s, i) => '<option value="' + i + '">' + escO(fmtAddr(s.addr)) + ' ' + escO(s.name) + '</option>').join('') +
+    (SYMS.length > 2000 ? '<option disabled>... ' + (SYMS.length - 2000) + ' more</option>' : '');
+}
+function symsInRange(a, b) {
+  const out = [];
+  for (const s of SYMS) {
+    if (s.addr >= b) break;
+    if (s.addr >= a) out.push(s.name);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
 document.addEventListener('keydown', (e) => {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
@@ -1378,6 +1410,16 @@ window.addEventListener('message', (e) => {
     applyFilter();
     scroller.scrollTop = prevScroll;
     repaint();
+  } else if (msg && msg.type === 'symbols' && Array.isArray(msg.symbols)) {
+    SYMS = msg.symbols.slice().sort((a, b) => a.addr - b.addr);
+    SYM_BY_ADDR = new Map();
+    for (const s of SYMS) {
+      if (!SYM_BY_ADDR.has(s.addr)) SYM_BY_ADDR.set(s.addr, []);
+      SYM_BY_ADDR.get(s.addr).push(s.name);
+    }
+    renderSymSel();
+    repaint();
+    showToast('Loaded ' + SYMS.length + ' symbols from ' + (msg.file || 'file'));
   }
 });
 
