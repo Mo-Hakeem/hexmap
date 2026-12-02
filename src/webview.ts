@@ -966,21 +966,34 @@ function computeFindHits(q) {
   if (!q) { findCountEl.textContent = ''; return; }
 
   if (findMode === 'hex') {
-    const cleanHex = q.replace(/\s+/g, '');
+    const cleanHex = q.replace(/\\s+/g, '');
     if (/^[0-9a-f]{2,}$/i.test(cleanHex) && cleanHex.length % 2 === 0) {
       const pat = [];
       for (let i = 0; i < cleanHex.length; i += 2) pat.push(parseInt(cleanHex.substr(i, 2), 16));
-      for (const ch of SEG_CHUNKS) {
-        const b = ch.bytes;
-        for (let i = 0; i <= b.length - pat.length; i++) {
-          let ok = true;
-          for (let k = 0; k < pat.length; k++) {
-            if (b[i + k] !== pat[k]) { ok = false; break; }
+      const spacedBytes = /\\s/.test(q);
+      const pats = [{ bytes: pat, aligned: false }];
+      if (!spacedBytes && groupSize > 1 && endian === 'le' && pat.length % groupSize === 0) {
+        const rev = [];
+        for (let i = 0; i < pat.length; i += groupSize) {
+          for (let k = groupSize - 1; k >= 0; k--) rev.push(pat[i + k]);
+        }
+        pats.push({ bytes: rev, aligned: true });
+      }
+      for (const p of pats) {
+        for (const ch of SEG_CHUNKS) {
+          const b = ch.bytes;
+          for (let i = 0; i <= b.length - p.bytes.length; i++) {
+            if (p.aligned && ((ch.addr + i) % groupSize) !== 0) continue;
+            let ok = true;
+            for (let k = 0; k < p.bytes.length; k++) {
+              if (b[i + k] !== p.bytes[k]) { ok = false; break; }
+            }
+            if (ok) {
+              findHits.push({ addr: (ch.addr + i) >>> 0, len: p.bytes.length });
+              if (findHits.length >= 2000) break;
+            }
           }
-          if (ok) {
-            findHits.push({ addr: (ch.addr + i) >>> 0, len: pat.length });
-            if (findHits.length >= 2000) break;
-          }
+          if (findHits.length >= 2000) break;
         }
         if (findHits.length >= 2000) break;
       }
