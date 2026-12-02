@@ -328,6 +328,10 @@ export function getWebviewContent(image: ParsedImage, fileName: string): string 
   <label><input type="checkbox" id="hideData"> hide data</label>
   <label id="baseWrap" style="display:none;" title="Base address for raw binary">Base <input id="baseAddr" type="text" value="0x00000000"></label>
   <label>Goto <input id="gotoAddr" type="text" placeholder="0x0800"><button id="gotoBtn" type="button">Go</button></label>
+  <button id="backBtn" type="button" title="Back (Alt+Left)">&#9664;</button>
+  <button id="fwdBtn" type="button" title="Forward (Alt+Right)">&#9654;</button>
+  <button id="bmBtn" type="button" title="Bookmark current address">Bookmark</button>
+  <select id="bmSel" title="Jump to bookmark"><option value="">Bookmarks</option></select>
   <button id="stringsBtn" type="button">Strings</button>
   <button id="infoBtn" type="button">Info</button>
   <button id="diffBtn" type="button" title="Compare against a baseline image">Compare</button>
@@ -375,6 +379,10 @@ const baseWrapEl = document.getElementById('baseWrap');
 const baseAddrEl = document.getElementById('baseAddr');
 const gotoAddrEl = document.getElementById('gotoAddr');
 const gotoBtnEl = document.getElementById('gotoBtn');
+const backBtnEl = document.getElementById('backBtn');
+const fwdBtnEl = document.getElementById('fwdBtn');
+const bmBtnEl = document.getElementById('bmBtn');
+const bmSelEl = document.getElementById('bmSel');
 const infoBtnEl = document.getElementById('infoBtn');
 const stringsBtnEl = document.getElementById('stringsBtn');
 const infoPanelEl = document.getElementById('infoPanel');
@@ -404,6 +412,10 @@ let selStart = null;  // inclusive
 let selEnd = null;    // inclusive
 let findHits = [];    // { addr, len }
 let findCursor = -1;
+let histBack = [];
+let histFwd = [];
+let viewAddr = null;
+let bookmarks = [];
 
 let ALL = [];
 let SEG_CHUNKS = []; // contiguous { addr, bytes: Uint8Array } for fast search/inspect
@@ -488,6 +500,7 @@ function saveState() {
     baseOffset,
     search: searchEl.value,
     scrollTop: scroller.scrollTop,
+    bookmarks,
   });
 }
 
@@ -515,6 +528,7 @@ function restoreState() {
     baseAddrEl.value = fmtAddr(baseOffset);
   }
   if (typeof st.search === 'string') searchEl.value = st.search;
+  if (Array.isArray(st.bookmarks)) { bookmarks = st.bookmarks; renderBmSel(); }
 }
 
 function b64ToBytes(b64) {
@@ -1013,6 +1027,8 @@ function jumpToAddress(addr, selectLen) {
   if (pos < 0 && vis.length > 0) pos = vis.length - 1;
   if (pos < 0) return;
   targetAll = vis[pos];
+  viewAddr = addr >>> 0;
+  updateNavButtons();
   if (selectLen && selectLen > 0) {
     selAnchor = selStart = addr >>> 0;
     selEnd = (addr + selectLen - 1) >>> 0;
@@ -1104,7 +1120,7 @@ function stepFind(dir) {
   findCursor = (findCursor + dir + findHits.length) % findHits.length;
   const h = findHits[findCursor];
   findCountEl.textContent = (findCursor + 1) + '/' + findHits.length + (findHits.length >= 2000 ? '+' : '');
-  jumpToAddress(h.addr, 0);
+  navTo(h.addr, 0);
 }
 
 function applyFilter() {
@@ -1182,7 +1198,7 @@ memMapEl.addEventListener('click', (e) => {
   const minA = (DATA.stats.min + shift) >>> 0;
   const maxA = (DATA.stats.max + shift) >>> 0;
   const target = (minA + Math.floor((maxA - minA) * frac)) >>> 0;
-  jumpToAddress(target, 0);
+  navTo(target, 0);
 });
 
 document.addEventListener('click', (e) => {
@@ -1190,7 +1206,7 @@ document.addEventListener('click', (e) => {
   if (jmp) {
     const addr = parseInt(jmp.dataset.jump, 10) >>> 0;
     const len = jmp.dataset.len ? parseInt(jmp.dataset.len, 10) : 0;
-    jumpToAddress(addr, len);
+    navTo(addr, len);
   }
 });
 
@@ -1238,10 +1254,70 @@ function gotoAddress() {
   const n = parseInt(v, 16);
   if (isNaN(n) || n < 0) { gotoAddrEl.style.borderColor = '#f48771'; return; }
   gotoAddrEl.style.borderColor = '';
-  jumpToAddress(n >>> 0, 1);
+  navTo(n >>> 0, 1);
 }
 gotoBtnEl.addEventListener('click', gotoAddress);
 gotoAddrEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') gotoAddress(); });
+
+function updateNavButtons() {
+  if (backBtnEl) backBtnEl.disabled = histBack.length === 0;
+  if (fwdBtnEl) fwdBtnEl.disabled = histFwd.length === 0;
+}
+function navTo(addr, selectLen) {
+  addr = addr >>> 0;
+  if (viewAddr !== null && viewAddr !== addr) { histBack.push(viewAddr); histFwd = []; }
+  jumpToAddress(addr, selectLen || 0);
+  updateNavButtons();
+}
+function goBack() {
+  if (!histBack.length) return;
+  if (viewAddr !== null) histFwd.push(viewAddr);
+  jumpToAddress(histBack.pop(), 0);
+  updateNavButtons();
+}
+function goFwd() {
+  if (!histFwd.length) return;
+  if (viewAddr !== null) histBack.push(viewAddr);
+  jumpToAddress(histFwd.pop(), 0);
+  updateNavButtons();
+}
+function renderBmSel() {
+  if (!bmSelEl) return;
+  const escO = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  bmSelEl.innerHTML = '<option value="">Bookmarks (' + bookmarks.length + ')</option>' +
+    bookmarks.map((b, i) => '<option value="' + i + '">' + escO(fmtAddr(b.addr)) + (b.label ? ' — ' + escO(b.label) : '') + '</option>').join('');
+}
+function toggleBookmark() {
+  const addr = viewAddr !== null ? viewAddr : (selStart !== null ? selStart : null);
+  if (addr === null) { showToast('Nothing to bookmark'); return; }
+  const idx = bookmarks.findIndex(b => b.addr === addr);
+  if (idx >= 0) {
+    bookmarks.splice(idx, 1);
+    showToast('Bookmark removed');
+  } else {
+    let label = '';
+    try { label = window.prompt ? (window.prompt('Bookmark label for ' + fmtAddr(addr), '') || '') : ''; } catch { label = ''; }
+    bookmarks.push({ addr, label });
+    if (bookmarks.length > 200) bookmarks.shift();
+    showToast('Bookmark added');
+  }
+  renderBmSel();
+  saveState();
+}
+backBtnEl.addEventListener('click', goBack);
+fwdBtnEl.addEventListener('click', goFwd);
+bmBtnEl.addEventListener('click', toggleBookmark);
+bmSelEl.addEventListener('change', () => {
+  const i = parseInt(bmSelEl.value, 10);
+  if (!isNaN(i) && bookmarks[i]) navTo(bookmarks[i].addr, 0);
+  bmSelEl.value = '';
+});
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); goFwd(); }
+  }
+});
 
 infoBtnEl.addEventListener('click', () => {
   const open = infoPanelEl.classList.toggle('open');
