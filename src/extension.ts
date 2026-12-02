@@ -181,11 +181,99 @@ class HexViewProvider implements vscode.CustomReadonlyEditorProvider {
   }
 }
 
+function formatHexDump(bytes: Buffer, baseAddr: bigint): string {
+  const lines: string[] = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const chunk = bytes.subarray(i, Math.min(i + 16, bytes.length));
+    const hex = [...chunk].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+    const asc = [...chunk].map((b) => (b >= 32 && b < 127) ? String.fromCharCode(b) : '.').join('');
+    lines.push((baseAddr + BigInt(i)).toString(16).padStart(8, '0') + '  ' + hex.padEnd(47) + '  |' + asc + '|');
+  }
+  return lines.join('\n');
+}
+
+async function debugReadMemory(addr: bigint, count: number): Promise<Buffer> {
+  const session = vscode.debug.activeDebugSession;
+  if (!session) throw new Error('No active debug session');
+  const res = await session.customRequest('readMemory', {
+    memoryReference: '0x' + addr.toString(16),
+    count,
+  });
+  const data = res && typeof res.data === 'string' ? res.data : '';
+  if (!data) return Buffer.alloc(0);
+  // DAP returns base64; tolerate plain hex text too.
+  if (/^[0-9a-fA-F\s]+$/.test(data) && data.replace(/\s/g, '').length % 2 === 0 && !/^[A-Za-z0-9+/=]+$/.test(data)) {
+    return Buffer.from(data.replace(/\s/g, ''), 'hex');
+  }
+  const b64 = Buffer.from(data, 'base64');
+  return b64.length ? b64 : Buffer.alloc(0);
+}
+
+async function livePeek(): Promise<void> {
+  const addrStr = await vscode.window.showInputBox({
+    prompt: 'Memory address to read (hex, e.g. 0x20000000)',
+    placeHolder: '0x20000000',
+    validateInput: (v) => /^0x[0-9a-fA-F]+$/i.test(v.trim()) || /^[0-9a-fA-F]+$/.test(v.trim()) ? undefined : 'Enter a hex address',
+  });
+  if (!addrStr) return;
+  const addr = BigInt(addrStr.trim().startsWith('0x') || addrStr.trim().startsWith('0X') ? addrStr.trim() : '0x' + addrStr.trim());
+  const countStr = await vscode.window.showQuickPick(['64', '256', '1024', '4096'], { placeHolder: 'Bytes to read' });
+  const count = countStr ? parseInt(countStr, 10) : 256;
+
+  const panel = vscode.window.createWebviewPanel('hexviewer.livePeek', `Live @ 0x${addr.toString(16)}`, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+  const state = { addr, count };
+
+  const render = async () => {
+    try {
+      const bytes = await debugReadMemory(state.addr, state.count);
+      const dump = bytes.length ? formatHexDump(bytes, state.addr) : '(no data — is the debug session paused?)';
+      panel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{font-family:var(--vscode-editor-font-family,monospace);background:var(--vscode-editor-background);color:var(--vscode-editor-foreground);padding:12px;margin:0}
+#bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;font-family:var(--vscode-font-family)}
+button{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:none;padding:4px 12px;cursor:pointer;border-radius:2px}
+input{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border);padding:3px 6px;font-family:monospace}
+#meta{color:var(--vscode-descriptionForeground);font-size:12px;margin-bottom:8px}
+pre{font-size:12px;line-height:1.4;white-space:pre;margin:0}
+</style></head><body>
+<div id="bar"><strong>Live Memory</strong><input id="addr" value="0x${addr.toString(16)}" size="12"><input id="count" value="${state.count}" size="7"><button id="go">Read</button><button id="refresh">Refresh</button><span id="meta"></span></div>
+<pre id="dump"></pre>
+<script>
+const vscode = acquireVsCodeApi();
+const dumpEl = document.getElementById('dump');
+dumpEl.textContent = ${JSON.stringify(dump)};
+document.getElementById('meta').textContent = ${JSON.stringify(bytes.length + ' bytes @ 0x' + addr.toString(16))};
+document.getElementById('go').onclick = () => vscode.postMessage({type:'read', addr: document.getElementById('addr').value, count: parseInt(document.getElementById('count').value,10)});
+document.getElementById('refresh').onclick = () => vscode.postMessage({type:'refresh'});
+window.addEventListener('message', e => { if (e.data && e.data.dump !== undefined) { dumpEl.textContent = e.data.dump; document.getElementById('meta').textContent = e.data.meta; }});
+</script></body></html>`;
+    } catch (err) {
+      panel.webview.html = `<!DOCTYPE html><body style="font-family:sans-serif;padding:16px;color:var(--vscode-errorForeground)">Live read failed: ${String(err)}</body>`;
+    }
+  };
+
+  panel.webview.onDidReceiveMessage(async (msg) => {
+    if (msg.type === 'refresh') { await render(); return; }
+    if (msg.type === 'read') {
+      try {
+        const a = BigInt(String(msg.addr).startsWith('0x') ? msg.addr : '0x' + msg.addr);
+        const c = Math.min(Math.max(parseInt(msg.count, 10) || 256, 1), 65536);
+        state.addr = a; state.count = c;
+        await render();
+      } catch (err) {
+        void vscode.window.showErrorMessage('Invalid address: ' + String(err));
+      }
+    }
+  });
+
+  await render();
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(HexViewProvider.viewType, new HexViewProvider(), {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+    vscode.commands.registerCommand('hexviewer.livePeek', livePeek),
     vscode.commands.registerCommand('hexviewer.compareSelected', async (clickedUri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
       try {
         if (selectedUris && selectedUris.length === 2) {

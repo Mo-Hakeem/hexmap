@@ -39,6 +39,11 @@
       {
         "command": "hexviewer.compareSelected",
         "title": "HexMap: Compare Selected Files"
+      },
+      {
+        "command": "hexviewer.livePeek",
+        "title": "Live Memory Peek (debug readMemory)",
+        "category": "HexMap"
       }
     ],
     "menus": {
@@ -55,16 +60,36 @@
         "viewType": "hexviewer.hexView",
         "displayName": "Hex Viewer",
         "selector": [
-          { "filenamePattern": "*.hex" },
-          { "filenamePattern": "*.ihex" },
-          { "filenamePattern": "*.h68" },
-          { "filenamePattern": "*.mot" },
-          { "filenamePattern": "*.srec" },
-          { "filenamePattern": "*.s19" },
-          { "filenamePattern": "*.s28" },
-          { "filenamePattern": "*.s37" },
-          { "filenamePattern": "*.titxt" },
-          { "filenamePattern": "*.bin" }
+          {
+            "filenamePattern": "*.hex"
+          },
+          {
+            "filenamePattern": "*.ihex"
+          },
+          {
+            "filenamePattern": "*.h68"
+          },
+          {
+            "filenamePattern": "*.mot"
+          },
+          {
+            "filenamePattern": "*.srec"
+          },
+          {
+            "filenamePattern": "*.s19"
+          },
+          {
+            "filenamePattern": "*.s28"
+          },
+          {
+            "filenamePattern": "*.s37"
+          },
+          {
+            "filenamePattern": "*.titxt"
+          },
+          {
+            "filenamePattern": "*.bin"
+          }
         ],
         "priority": "default"
       }
@@ -73,7 +98,8 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./", "test": "npm run compile && node --test test/",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test test/",
     "package": "vsce package"
   },
   "devDependencies": {
