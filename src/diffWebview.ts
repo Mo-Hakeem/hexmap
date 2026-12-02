@@ -153,6 +153,8 @@ export function getDiffWebviewContent(
   <label>Goto <input id="gotoAddr" type="text" placeholder="0x0800"><button id="gotoBtn" type="button">Go</button></label>
   <label>Left Base <input id="leftBase" type="text" placeholder="0x0" style="width:88px"></label>
   <label>Right Base <input id="rightBase" type="text" placeholder="0x0" style="width:88px"></label>
+  <label>Mask <input id="maskRanges" type="text" placeholder="0x8000000-0x8000100" style="width:150px" title="Ignore diff ranges: start-end or start+len, comma-separated (hex)"></label>
+  <button id="maskApply" type="button" title="Apply ignore-mask ranges">Mask</button>
   <span class="right" id="stats"></span>
 </div>
 
@@ -201,6 +203,7 @@ let findHitSetL = new Set();
 let findHitSetR = new Set();
 let findCursor = -1;
 let L_BASE = 0, R_BASE = 0;
+let MASK_RANGES = [];
 let lastStart = -1, lastEnd = -1, lastTotal = -1;
 
 const splitWrap = document.getElementById('splitWrap');
@@ -306,7 +309,9 @@ function buildDiffModel() {
       const rb = getByteEff(R_CHUNKS, ba, R_BASE);
       lBytes.push(lb);
       rBytes.push(rb);
-      if (lb === null && rb === null) {
+      if (isMasked(ba)) {
+        states.push(0); same++;
+      } else if (lb === null && rb === null) {
         states.push(0);
       } else if (lb !== null && rb === null) {
         states.push(1); removed++; hasDiff = true;
@@ -585,6 +590,50 @@ function doGoto() {
 }
 document.getElementById('gotoBtn').addEventListener('click', doGoto);
 gotoAddrEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') doGoto(); });
+
+const maskRangesEl = document.getElementById('maskRanges');
+
+function parseMaskInput(text) {
+  const ranges = [];
+  for (const part of String(text || '').split(',')) {
+    const t = part.trim();
+    if (!t) continue;
+    const dash = t.indexOf('-');
+    const plus = t.indexOf('+');
+    try {
+      if (dash > 0) {
+        const s = parseBase(t.slice(0, dash));
+        const e = parseBase(t.slice(dash + 1));
+        if (e >= s) ranges.push({ s: s >>> 0, e: (e + 1) >>> 0 });
+      } else if (plus > 0) {
+        const s = parseBase(t.slice(0, plus));
+        const len = parseBase(t.slice(plus + 1));
+        if (len > 0) ranges.push({ s: s >>> 0, e: (s + len) >>> 0 });
+      } else {
+        const s = parseBase(t);
+        ranges.push({ s: s >>> 0, e: (s + 1) >>> 0 });
+      }
+    } catch { /* skip bad range */ }
+  }
+  ranges.sort((a, b) => a.s - b.s);
+  return ranges;
+}
+
+function isMasked(addr) {
+  for (const r of MASK_RANGES) {
+    if (addr >= r.s && addr < r.e) return true;
+    if (r.s > addr) break;
+  }
+  return false;
+}
+
+function applyMask() {
+  MASK_RANGES = parseMaskInput(maskRangesEl.value);
+  buildDiffModel();
+  applyFilter();
+}
+document.getElementById('maskApply').addEventListener('click', applyMask);
+maskRangesEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyMask(); });
 
 function applyBases() {
   L_BASE = parseBase(leftBaseEl.value);
