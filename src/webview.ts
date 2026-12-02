@@ -935,7 +935,7 @@ function renderWindow() {
       tds[0].dataset.addr = r.a;
       tds[0].style.cursor = 'pointer';
       renderHexTokens(r, tds[1], tds[2]);
-      const names = symsInRange(r.a, r.a + 16);
+      const names = symsInRange(r.addr, r.addr + rowBytes);
       tr.title = names.length ? 'Symbols: ' + names.join(', ') : '';
       tr.classList.toggle('symrow', names.length > 0);
     } else {
@@ -1127,6 +1127,7 @@ function computeFindHits(q) {
     }
   }
 
+  findHits.sort((a, b) => a.addr - b.addr || a.len - b.len);
   if (findHits.length > 0) {
     findCursor = 0;
     findCountEl.textContent = '1/' + findHits.length + (findHits.length >= 2000 ? '+' : '');
@@ -1250,12 +1251,14 @@ colCountEl.addEventListener('change', () => {
 groupSizeEl.addEventListener('change', () => {
   groupSize = parseInt(groupSizeEl.value, 10);
   updateHexHead();
+  applyFilter();
   repaint();
   saveState();
 });
 endianEl.addEventListener('change', () => {
   endian = endianEl.value;
   updateInspector();
+  applyFilter();
   repaint();
   saveState();
 });

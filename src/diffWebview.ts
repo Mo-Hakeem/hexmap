@@ -240,8 +240,9 @@ let R_RAW = DATA.right.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToByte
 let L_CHUNKS = [];
 let R_CHUNKS = [];
 function rebuildChunks() {
-  L_CHUNKS = L_RAW.map(s => ({ addr: (s.addr + L_BASE) >>> 0, bytes: s.bytes }));
-  R_CHUNKS = R_RAW.map(s => ({ addr: (s.addr + R_BASE) >>> 0, bytes: s.bytes }));
+  // Keep raw (unbased) addresses; base is applied once by consumers.
+  L_CHUNKS = L_RAW.map(s => ({ addr: s.addr >>> 0, bytes: s.bytes }));
+  R_CHUNKS = R_RAW.map(s => ({ addr: s.addr >>> 0, bytes: s.bytes }));
 }
 rebuildChunks();
 
@@ -277,12 +278,14 @@ function buildDiffModel() {
   for (const [chunks, base] of [[L_CHUNKS, L_BASE], [R_CHUNKS, R_BASE]]) {
     for (const ch of chunks) {
       const start = (ch.addr + base) >>> 0;
-      const end = start + ch.bytes.length;
+      const end = Math.min(start + ch.bytes.length, 0x100000000);
       let a = start;
       while (a < end) {
         const aligned = (a - (a % rowBytes)) >>> 0;
         rowSet.add(aligned);
-        a = aligned + rowBytes;
+        const next = aligned + rowBytes;
+        if (next > 0xFFFFFFFF) break;
+        a = next;
       }
     }
   }
