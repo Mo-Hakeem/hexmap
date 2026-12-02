@@ -151,6 +151,8 @@ export function getDiffWebviewContent(
   </label>
   <label><input type="checkbox" id="showAscii" checked> ASCII</label>
   <label>Goto <input id="gotoAddr" type="text" placeholder="0x0800"><button id="gotoBtn" type="button">Go</button></label>
+  <label>Left Base <input id="leftBase" type="text" placeholder="0x0" style="width:88px"></label>
+  <label>Right Base <input id="rightBase" type="text" placeholder="0x0" style="width:88px"></label>
   <span class="right" id="stats"></span>
 </div>
 
@@ -198,6 +200,7 @@ let findHits = []; // { addr, len, side: 'L' | 'R' }
 let findHitSetL = new Set();
 let findHitSetR = new Set();
 let findCursor = -1;
+let L_BASE = 0, R_BASE = 0;
 let lastStart = -1, lastEnd = -1, lastTotal = -1;
 
 const splitWrap = document.getElementById('splitWrap');
@@ -219,6 +222,8 @@ const findScopeEl = document.getElementById('findScope');
 const findFilterEl = document.getElementById('findFilter');
 const findCountEl = document.getElementById('findCount');
 const gotoAddrEl = document.getElementById('gotoAddr');
+const leftBaseEl = document.getElementById('leftBase');
+const rightBaseEl = document.getElementById('rightBase');
 
 function b64ToBytes(b64) {
   const bin = atob(b64);
@@ -239,21 +244,39 @@ document.getElementById('rightTitle').textContent = 'RIGHT: ' + DATA.right.fileN
 document.getElementById('rightMeta').textContent = DATA.right.format.toUpperCase() + ' • ' + DATA.right.stats.bytes.toLocaleString() + ' B';
 
 function getByte(chunks, addr) {
-  for (const ch of chunks) {
-    if (addr >= ch.addr && addr < ch.addr + ch.bytes.length) return ch.bytes[addr - ch.addr];
+  let lo = 0, hi = chunks.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const ch = chunks[mid];
+    if (addr < ch.addr) hi = mid - 1;
+    else if (addr >= ch.addr + ch.bytes.length) lo = mid + 1;
+    else return ch.bytes[addr - ch.addr];
   }
   return null;
+}
+function parseBase(v) {
+  const t = String(v || '').trim();
+  if (!t) return 0;
+  const n = /^0x/i.test(t) ? parseInt(t, 16) : (/^[0-9]+$/.test(t) && t.length > 8 ? parseInt(t, 10) : parseInt(t, 16));
+  return Number.isFinite(n) ? (n >>> 0) : 0;
+}
+function getByteEff(chunks, addr, base) {
+  const pa = addr - base;
+  return pa < 0 ? null : getByte(chunks, pa >>> 0);
 }
 
 function buildDiffModel() {
   const rowSet = new Set();
-  for (const ch of L_CHUNKS.concat(R_CHUNKS)) {
-    let a = ch.addr;
-    const end = ch.addr + ch.bytes.length;
-    while (a < end) {
-      const aligned = (a - (a % rowBytes)) >>> 0;
-      rowSet.add(aligned);
-      a = aligned + rowBytes;
+  for (const [chunks, base] of [[L_CHUNKS, L_BASE], [R_CHUNKS, R_BASE]]) {
+    for (const ch of chunks) {
+      const start = (ch.addr + base) >>> 0;
+      const end = start + ch.bytes.length;
+      let a = start;
+      while (a < end) {
+        const aligned = (a - (a % rowBytes)) >>> 0;
+        rowSet.add(aligned);
+        a = aligned + rowBytes;
+      }
     }
   }
   const addrs = Array.from(rowSet).sort((a, b) => a - b);
@@ -269,8 +292,8 @@ function buildDiffModel() {
     let hasDiff = false;
     for (let k = 0; k < rowBytes; k++) {
       const ba = (a + k) >>> 0;
-      const lb = getByte(L_CHUNKS, ba);
-      const rb = getByte(R_CHUNKS, ba);
+      const lb = getByteEff(L_CHUNKS, ba, L_BASE);
+      const rb = getByteEff(R_CHUNKS, ba, R_BASE);
       lBytes.push(lb);
       rBytes.push(rb);
       if (lb === null && rb === null) {
@@ -295,7 +318,7 @@ function buildDiffModel() {
     '<span class="pill">Same: ' + same.toLocaleString() + ' B</span>';
 }
 
-function searchChunks(chunks, pat, asciiMode, side, out) {
+function searchChunks(chunks, pat, asciiMode, side, base, out) {
   for (const ch of chunks) {
     const b = ch.bytes;
     for (let i = 0; i <= b.length - pat.length; i++) {
@@ -306,7 +329,7 @@ function searchChunks(chunks, pat, asciiMode, side, out) {
         if (v !== pat[k]) { ok = false; break; }
       }
       if (ok) {
-        out.push({ addr: (ch.addr + i) >>> 0, len: pat.length, side });
+        out.push({ addr: (ch.addr + i + base) >>> 0, len: pat.length, side });
         if (out.length >= 2000) return;
       }
     }
@@ -334,8 +357,8 @@ function computeFindHits() {
   }
 
   if (pat && pat.length > 0) {
-    if (findScope === 'both' || findScope === 'left') searchChunks(L_CHUNKS, pat, asciiMode, 'L', findHits);
-    if ((findScope === 'both' || findScope === 'right') && findHits.length < 2000) searchChunks(R_CHUNKS, pat, asciiMode, 'R', findHits);
+    if (findScope === 'both' || findScope === 'left') searchChunks(L_CHUNKS, pat, asciiMode, 'L', L_BASE, findHits);
+    if ((findScope === 'both' || findScope === 'right') && findHits.length < 2000) searchChunks(R_CHUNKS, pat, asciiMode, 'R', R_BASE, findHits);
     findHits.sort((a, b) => a.addr - b.addr);
     for (const h of findHits) {
       const set = h.side === 'L' ? findHitSetL : findHitSetR;
@@ -553,6 +576,17 @@ function doGoto() {
 document.getElementById('gotoBtn').addEventListener('click', doGoto);
 gotoAddrEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') doGoto(); });
 
+function applyBases() {
+  L_BASE = parseBase(leftBaseEl.value);
+  R_BASE = parseBase(rightBaseEl.value);
+  buildDiffModel();
+  applyFilter();
+}
+leftBaseEl.addEventListener('change', applyBases);
+rightBaseEl.addEventListener('change', applyBases);
+leftBaseEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyBases(); });
+rightBaseEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyBases(); });
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'F7') { e.preventDefault(); stepDiff(e.shiftKey ? -1 : 1); }
 });
@@ -562,8 +596,8 @@ splitWrap.addEventListener('click', (e) => {
   const tok = e.target.closest('.b-tok[data-addr]');
   if (!tok) return;
   const addr = parseInt(tok.dataset.addr, 10) >>> 0;
-  const lb = getByte(L_CHUNKS, addr);
-  const rb = getByte(R_CHUNKS, addr);
+  const lb = getByteEff(L_CHUNKS, addr, L_BASE);
+  const rb = getByteEff(R_CHUNKS, addr, R_BASE);
   const xor = (lb !== null && rb !== null) ? ('0x' + hexOf(lb ^ rb).toUpperCase()) : '-';
   inspectorEl.innerHTML =
     '<span>Addr: <strong style="color:#569cd6;">' + fmtAddr(addr) + '</strong></span>' +
