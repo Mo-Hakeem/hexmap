@@ -260,10 +260,10 @@ function parseTiTxt(text: string, warnings: string[]): RawRecord[] {
       flush();
       return records;
     }
-    if (curAddr === null) return [];
+    if (curAddr === null) { warnings.push(`line ${i + 1}: data before @ADDR`); continue; }
     const tokens = line.split(/\s+/);
     for (const tok of tokens) {
-      if (!/^[0-9a-fA-F]{2}$/.test(tok)) return [];
+      if (!/^[0-9a-fA-F]{2}$/.test(tok)) { warnings.push(`line ${i + 1}: bad TI-TXT byte token`); continue; }
       curBytes.push(parseInt(tok, 16));
     }
   }
@@ -330,7 +330,7 @@ export function parseImage(buffer: Buffer, fileName: string): ParsedImage {
   return {
     format: 'binary',
     segments,
-    warnings: ['File is not a recognizable Intel HEX or S-record; showing raw bytes at base 0.'],
+    warnings: /\.bin$/i.test(fileName) ? [] : ['File is not a recognizable Intel HEX or S-record; showing raw bytes at base 0.'],
     ...meta,
     ...computePayloadHashes(segments),
   };
