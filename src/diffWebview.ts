@@ -235,8 +235,15 @@ function fmtAddr(a) { return '0x' + (a >>> 0).toString(16).toUpperCase().padStar
 function hexOf(b) { return b.toString(16).padStart(2, '0'); }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-const L_CHUNKS = DATA.left.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
-const R_CHUNKS = DATA.right.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
+let L_RAW = DATA.left.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
+let R_RAW = DATA.right.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
+let L_CHUNKS = [];
+let R_CHUNKS = [];
+function rebuildChunks() {
+  L_CHUNKS = L_RAW.map(s => ({ addr: (s.addr + L_BASE) >>> 0, bytes: s.bytes }));
+  R_CHUNKS = R_RAW.map(s => ({ addr: (s.addr + R_BASE) >>> 0, bytes: s.bytes }));
+}
+rebuildChunks();
 
 document.getElementById('leftTitle').textContent = 'LEFT: ' + DATA.left.fileName;
 document.getElementById('leftMeta').textContent = DATA.left.format.toUpperCase() + ' • ' + DATA.left.stats.bytes.toLocaleString() + ' B';
@@ -579,6 +586,7 @@ gotoAddrEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') doGoto();
 function applyBases() {
   L_BASE = parseBase(leftBaseEl.value);
   R_BASE = parseBase(rightBaseEl.value);
+  rebuildChunks();
   buildDiffModel();
   applyFilter();
 }
@@ -604,6 +612,22 @@ splitWrap.addEventListener('click', (e) => {
     '<span>Left: <strong style="color:#f48771;">' + (lb !== null ? '0x' + hexOf(lb).toUpperCase() + ' (' + lb + ')' : 'missing') + '</strong></span>' +
     '<span>Right: <strong style="color:#89d185;">' + (rb !== null ? '0x' + hexOf(rb).toUpperCase() + ' (' + rb + ')' : 'missing') + '</strong></span>' +
     '<span>XOR: <strong>' + xor + '</strong></span>';
+});
+
+window.addEventListener('message', (e) => {
+  const msg = e.data;
+  if (!msg || msg.type !== 'update') return;
+  if (msg.left) DATA.left = msg.left;
+  if (msg.right) DATA.right = msg.right;
+  L_RAW = DATA.left.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
+  R_RAW = DATA.right.segments.map(s => ({ addr: s.addr >>> 0, bytes: b64ToBytes(s.b64) }));
+  rebuildChunks();
+  document.getElementById('leftTitle').textContent = 'LEFT: ' + DATA.left.fileName;
+  document.getElementById('leftMeta').textContent = DATA.left.format.toUpperCase() + ' • ' + DATA.left.stats.bytes.toLocaleString() + ' B';
+  document.getElementById('rightTitle').textContent = 'RIGHT: ' + DATA.right.fileName;
+  document.getElementById('rightMeta').textContent = DATA.right.format.toUpperCase() + ' • ' + DATA.right.stats.bytes.toLocaleString() + ' B';
+  buildDiffModel();
+  applyFilter();
 });
 
 buildDiffModel();

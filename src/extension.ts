@@ -21,6 +21,42 @@ async function openHexDiffPanel(
     { enableScripts: true, retainContextWhenHidden: true }
   );
   diffPanel.webview.html = getDiffWebviewContent(leftImg, leftName, rightImg, rightName);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reload = async () => {
+    try {
+      const lRaw = await vscode.workspace.fs.readFile(leftUri);
+      const rRaw = await vscode.workspace.fs.readFile(rightUri);
+      const lImg = parseImage(Buffer.from(lRaw), leftUri.fsPath);
+      const rImg = parseImage(Buffer.from(rRaw), rightUri.fsPath);
+      void diffPanel.webview.postMessage({
+        type: 'update',
+        left: buildWebviewPayload(lImg, leftName),
+        right: buildWebviewPayload(rImg, rightName),
+      });
+    } catch {
+      // Ignore transient read/parse failures during rebuilds.
+    }
+  };
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { void reload(); }, 250);
+  };
+  const leftWatch = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(path.dirname(leftUri.fsPath)), path.basename(leftUri.fsPath))
+  );
+  const rightWatch = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(path.dirname(rightUri.fsPath)), path.basename(rightUri.fsPath))
+  );
+  for (const w of [leftWatch, rightWatch]) {
+    w.onDidChange(schedule);
+    w.onDidCreate(schedule);
+  }
+  diffPanel.onDidDispose(() => {
+    if (timer) clearTimeout(timer);
+    leftWatch.dispose();
+    rightWatch.dispose();
+  });
 }
 
 class HexViewProvider implements vscode.CustomReadonlyEditorProvider {

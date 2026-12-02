@@ -6,6 +6,27 @@ A technical review of the current HexMap extension (`hex_viewer_ext` v0.4.2) cov
 
 ## 1. Findings (Bugs, Edge Cases & Improvements)
 
+### 1.0a Hex search with spaces (`01 99 ff`) always returns `0/0` (In Progress — P0)
+- **Where:** `src/webview.ts` (`computeFindHits`, line 969)
+- **Root Cause:** `webview.ts` builds the webview HTML inside a TypeScript template literal (`` `...` ``), and line 969 is written as:
+  ```js
+  const cleanHex = q.replace(/\s+/g, '');
+  ```
+  Because `\s` is not double-escaped (`\\s`), TypeScript compiles it into the browser `<script>` as `q.replace(/s+/g, '')` (stripping the letter `s` instead of whitespace). Any space-separated hex query such as `01 99 ff` retains its spaces, fails `/^[0-9a-f]{2,}$/i.test(cleanHex)`, and returns `0/0`. *(Note: `src/diffWebview.ts` already uses `\\s+`.)*
+- **Fix:**
+  1. Change `/\s+/g` to `/\\s+/g` in `src/webview.ts` (`computeFindHits`).
+  2. Audit all other regexes in `src/webview.ts` inside the template literal to ensure every backslash is properly escaped.
+  3. Add a unit/smoke check verifying that `getWebviewContent(...)` emits `q.replace(/\s+/g, '')` in the generated HTML.
+
+### 1.0b Hex search ignores `Group` (`2`/`4`/`8`) and `Endian` (`LE`) display order (In Progress — P0)
+- **Where:** `src/webview.ts` (`computeFindHits`, lines 968–987)
+- **Root Cause:** When `Group` is set to `2`, `4`, or `8` and `Endian` is `LE`, HexMap displays multi-byte words in little-endian order (for example, raw memory bytes `e5 3e 01 00` at `0x00004004` are displayed as `00013ee5`). However, `computeFindHits` always searches `SEG_CHUNKS` in raw memory byte order (`00 01 3e e5`) and ignores `groupSize` and `endian`. Searching for the visible word `00013ee5` returns `0/0`.
+- **Fix:**
+  1. When `findMode === 'hex'` and `groupSize > 1 && endian === 'le'`:
+     - If the user enters a grouped word (or `pat.length % groupSize === 0` without byte-level spaces), also/primarily search using **each `groupSize`-byte chunk reversed** (so `00013ee5` searches memory for `e5 3e 01 00` and matches `0x00004004`).
+     - If the user enters space-separated 2-digit bytes (e.g., `e5 3e 01 00`), search raw memory byte order directly so both raw-byte and displayed-word workflows work seamlessly.
+  2. Ensure `Filter` (`rowOverlapsHit`) and `findHits` highlighting work identically for `Group > 1` + `Endian = LE` matches.
+
 ### 1.1 Misleading warning banner on `.bin` files
 - **Where:** `src/parsers.ts` (`parseImage`, line 333)
 - **What happens:** Every raw binary file falls through to the fallback and attaches the warning:
@@ -84,6 +105,8 @@ A technical review of the current HexMap extension (`hex_viewer_ext` v0.4.2) cov
 
 | Priority | Item | Effort | Impact |
 | :--- | :--- | :--- | :--- |
+| **P0** | Fix `\\s+` escape bug in `webview.ts` Hex Find (`01 99 ff` with spaces) | Small | Fixes broken space-separated hex search |
+| **P0** | Respect `Group` (`2`/`4`/`8`) & `Endian` (`LE`) in Hex Find (`00013ee5`) | Small | Matches what the user sees on screen |
 | **P0** | Suppress `.bin` fallback warning + fix `parseTiTxt` error handling | Small | Clean UX on every `.bin` |
 | **P0** | Add **Left/Right Base Address** in Compare tab (`.hex` vs `.bin`) | Small | Unlocks `.hex` ↔ `.bin` diff |
 | **P1** | Add `npm test` unit tests for `parsers.ts` | Small | Prevents regressions |
