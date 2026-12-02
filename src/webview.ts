@@ -658,6 +658,27 @@ function buildInfo(segsShifted, gapsShifted, shift) {
   h += row('Warnings', DATA.warnings ? DATA.warnings.length : 0);
   h += '</table>';
 
+  const cortexVectors = () => {
+    const b = readBytesAt(minA, 64);
+    if (!b || b.length < 64) return '';
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const sp = dv.getUint32(0, true), reset = dv.getUint32(4, true);
+    if ((sp & 0xFFF00000) !== 0x20000000 || (reset & 1) !== 1) return '';
+    const names = ['MSP', 'Reset', 'NMI', 'HardFault', 'MemManage', 'BusFault', 'UsageFault', 'Reserved', 'Reserved', 'Reserved', 'Reserved', 'SVCall', 'DebugMon', 'Reserved', 'PendSV', 'SysTick'];
+    let v = '<div style="margin-top:8px;color:#d7ba7d;">ARM Cortex-M vector table</div>';
+    v += '<table style="border-collapse:collapse;margin-top:2px;"><tr style="color:#808080;"><td style="padding:0 12px 0 0;">#</td><td style="padding:0 12px 0 0;">Vector</td><td>Address</td></tr>';
+    for (let i = 0; i < 16; i++) {
+      const w = dv.getUint32(i * 4, true);
+      const addr = i === 0 ? null : (w & ~1) >>> 0;
+      v += '<tr' + (addr !== null ? ' class="clickable-row" data-jump="' + addr + '"' : '') + '><td style="padding:0 12px 0 0;color:#808080;">' + i + '</td>' +
+        '<td style="padding:0 12px 0 0;">' + names[i] + '</td>' +
+        '<td>' + (i === 0 ? fmtAddr(w) + ' (MSP)' : fmtAddr(addr) + (w & 1 ? ' (Thumb)' : '')) + '</td></tr>';
+    }
+    v += '</table>';
+    return v;
+  };
+  h += cortexVectors();
+
   if (segsShifted.length) {
     h += '<div style="margin-top:8px;color:#c586c0;">Segments (click to jump)</div>';
     h += '<table style="border-collapse:collapse;margin-top:2px;"><tr style="color:#808080;"><td style="padding:0 12px 0 0;">#</td><td style="padding:0 12px 0 0;">Start</td><td style="padding:0 12px 0 0;">End</td><td>Length</td></tr>';
