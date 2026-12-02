@@ -28,9 +28,8 @@ $contentTypes = @'
 '@
 [System.IO.File]::WriteAllText((Join-Path $stage '[Content_Types].xml'), $contentTypes, (New-Object System.Text.UTF8Encoding $false))
 
-$vsix = Join-Path $root 'hexmap-0.5.0.vsix'
-$oldVsix = Join-Path $root 'hexmap-0.4.2.vsix'
-Remove-Item -Force $vsix,$oldVsix -ErrorAction SilentlyContinue
+$pkgJ = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
+$vsix = Join-Path $root ("{0}-{1}.vsix" -f $pkgJ.name, $pkgJ.version)
 
 # Build ZIP with forward-slash entry names (required by OPC / Marketplace)
 $zip = [System.IO.Compression.ZipFile]::Open($vsix, [System.IO.Compression.ZipArchiveMode]::Create)
